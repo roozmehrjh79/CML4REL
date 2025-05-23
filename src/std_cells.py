@@ -8,7 +8,7 @@ from typing import Dict
 import numpy as np
 
 # Path configuration
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../gerabaldi")))
 import gerabaldi
 from gerabaldi.models import *
 
