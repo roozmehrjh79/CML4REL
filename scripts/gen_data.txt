@@ -1,9 +1,9 @@
 conda activate mlenv && cd /home/roozmehr/Projects/CML4REL && clear
 
-python ./src/gen_data.py -c NAND2 -n 45_tt -- train --test && python ./src/gen_data.py -c NOR2 -n 45_tt -- train --test
+python ./src/gen_data.py -c NAND2 -n 45_tt --train --test && python ./src/gen_data.py -c NOR2 -n 45_tt --train --test
 
-python ./src/gen_data.py -c AND2 -n 45_tt -- train --test && python ./src/gen_data.py -c OR2 -n 45_tt -- train --test
+python ./src/gen_data.py -c AND2 -n 45_tt --train --test && python ./src/gen_data.py -c OR2 -n 45_tt --train --test
 
-python ./src/gen_data.py -c INV -n 45_tt -- train --test && python ./src/gen_data.py -c BUF -n 45_tt -- train --test
+python ./src/gen_data.py -c INV -n 45_tt --train --test && python ./src/gen_data.py -c BUF -n 45_tt --train --test
 
-python ./src/gen_data.py -c XOR -n 45_tt -- train --test && python ./src/gen_data.py -c XNOR -n 45_tt -- train --test
+python ./src/gen_data.py -c XOR -n 45_tt --train --test && python ./src/gen_data.py -c XNOR -n 45_tt --train --test
