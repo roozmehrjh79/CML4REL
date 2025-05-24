@@ -140,17 +140,16 @@ def gen_simulated_data(
         for input_sig_prob in input_sig_prob_list:
             for vdd_stress2idle_ratio in vdd_stress2idle_ratio_list:
                 for temp_stress in temp_stress_list:
-                    env_cond_list.append(
-                        {
-                            "vdd_stress": target_node["operational"]["vdd"]
-                            * vdd_stress2idle_ratio,
-                            "workload": input_sig_prob,
-                            "temp_stress": temp_stress,
-                            "c_load": c_load,
-                            "c_load_min": c_load_min,
-                            "c_load_max": c_load_max,
-                        }
-                    )
+                    env_cond = {
+                        "vdd_stress": target_node["operational"]["vdd"]
+                        * vdd_stress2idle_ratio,
+                        "workload": input_sig_prob,
+                        "temp_stress": temp_stress,
+                        "c_load": c_load,
+                        "c_load_min": c_load_min,
+                        "c_load_max": c_load_max,
+                    }
+                    env_cond_list.append(env_cond)
     num_sims = len(env_cond_list)
 
     # Repeat single-run simulation throughout all environmental conditions
@@ -178,9 +177,9 @@ def gen_simulated_data(
         # df_tmp = sim_results.loc[offset:, ["measured", "device #", "time"]]
 
         # Assign empty cells
-        df_tmp["input signal probability"] = input_sig_prob
-        df_tmp["stress to idle vdd ratio"] = vdd_stress2idle_ratio
-        df_tmp["stress temperature"] = temp_stress
+        df_tmp["input signal probability"] = op_specs_variable["workload"]
+        df_tmp["stress to idle vdd ratio"] = round(op_specs_variable["vdd_stress"] / op_specs_fixed["vdd_idle"], 2)
+        df_tmp["stress temperature"] = op_specs_variable["temp_stress"]
 
         # Get W / L ratios for each device
         w_l_ratios = [sim_results.loc[d, "measured"] for d in range(num_devices)]
@@ -246,161 +245,150 @@ def main(argv):
     cell_type = "NAND2"
     tech_node = "45_tt"
     DEBUG = False
+    GEN_TRAIN_DATA = False
+    GEN_TEST_DATA = False
 
     # Fetch input argument(s)
-    opts, _ = getopt(argv, "c:n:d", ["cell=", "node=", "debug"])
+    opts, _ = getopt(argv, "c:n:", ["cell=", "node=", "debug", "train", "test"])
     for opt, arg in opts:
         if opt in ("-c", "--cell"):
             cell_type = arg
         elif opt in ("-n", "--node"):
             tech_node = arg
-        elif opt in ("-d", "--debug"):
+        elif opt == "--debug":
             DEBUG = True
+        elif opt == "--train":
+            GEN_TRAIN_DATA = True
+        elif opt == "--test":
+            GEN_TEST_DATA = True
 
     ############################################################################
     ### Training
     ############################################################################
-    # Define sets of operational conditions
-    NUM_DEVICES_TRAIN = 10
-    C_LOAD_TYPE_TRAIN = "deterministic"
-    if not DEBUG:
-        VDD_RATIO_LIST_TRAIN = [
-            0.9,
-            1.0,
-            1.1,
-        ]
-        INPUT_SIG_PROB_LIST_TRAIN = [
-            0.0,
-            0.1,
-            0.2,
-            0.3,
-            0.4,
-            0.5,
-            0.6,
-            0.7,
-            0.8,
-            0.9,
-            1.0,
-        ]
-        TEMP_STRESS_LIST_TRAIN = [
-            -20,
-            -10,
-            0,
-            10,
-            20,
-            30,
-            40,
-            50,
-            60,
-            70,
-            80,
-            90,
-            100,
-            110,
-            120,
-        ]
-        if C_LOAD_TYPE_TRAIN == "deterministic":
-            C_LOAD_LIST_TRAIN = [0.1e-15, 0.5e-15, 1e-15, 3e-15, 10e-15, 25e-15]
+    if GEN_TRAIN_DATA:
+        # Define sets of operational conditions
+        NUM_DEVICES_TRAIN = 10
+        C_LOAD_TYPE_TRAIN = "deterministic"
+        if not DEBUG:
+            VDD_RATIO_LIST_TRAIN = [
+                0.9,
+                1.0,
+                1.1,
+            ]
+            INPUT_SIG_PROB_LIST_TRAIN = [
+                0.0,
+                0.1,
+                0.2,
+                0.3,
+                0.4,
+                0.5,
+                0.6,
+                0.7,
+                0.8,
+                0.9,
+                1.0,
+            ]
+            TEMP_STRESS_LIST_TRAIN = [
+                -20,
+                -10,
+                0,
+                10,
+                20,
+                30,
+                40,
+                50,
+                60,
+                70,
+                80,
+                90,
+                100,
+                110,
+                120,
+            ]
+            if C_LOAD_TYPE_TRAIN == "deterministic":
+                C_LOAD_LIST_TRAIN = [0.1e-15, 0.5e-15, 1e-15, 3e-15, 10e-15, 25e-15]
+            else:
+                C_LOAD_LIST_TRAIN = [0.1e-15, 20e-15]
         else:
-            C_LOAD_LIST_TRAIN = [0.1e-15, 20e-15]
-    else:
-        # DEBUG ONLY
-        VDD_RATIO_LIST_TRAIN = [1.1]
-        INPUT_SIG_PROB_LIST_TRAIN = [1.0]
-        TEMP_STRESS_LIST_TRAIN = [120.0]
-        if C_LOAD_TYPE_TRAIN == "deterministic":
-            C_LOAD_LIST_TRAIN = [50e-15]
-        else:
-            C_LOAD_LIST_TRAIN = [0.1e-15, 20e-15]
+            # DEBUG ONLY
+            VDD_RATIO_LIST_TRAIN = [1.1]
+            INPUT_SIG_PROB_LIST_TRAIN = [1.0]
+            TEMP_STRESS_LIST_TRAIN = [0.0, 120.0]
+            if C_LOAD_TYPE_TRAIN == "deterministic":
+                C_LOAD_LIST_TRAIN = [50e-15]
+            else:
+                C_LOAD_LIST_TRAIN = [0.1e-15, 20e-15]
 
-    # Generate simulated data for training
-    file_name = f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.csv"
+        # Generate simulated data for training
+        file_name = f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.csv"
 
-    num_train_sims = (
-        len(VDD_RATIO_LIST_TRAIN)
-        * len(INPUT_SIG_PROB_LIST_TRAIN)
-        * len(TEMP_STRESS_LIST_TRAIN)
-    )
-    if C_LOAD_TYPE_TRAIN == "deterministic":
-        num_train_sims *= len(C_LOAD_LIST_TRAIN)
-
-    if DEBUG:
-        print("*** Debug mode enabled ***\n")
-
-    print(
-        f"\nGenerating training data for cell {cell_type} at technology node {tech_node}..."
-    )
-    start_time = t.time()
-    gen_simulated_data(
-        cell_type=cell_type,
-        tech_node=tech_node,
-        vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TRAIN,
-        input_sig_prob_list=INPUT_SIG_PROB_LIST_TRAIN,
-        temp_stress_list=TEMP_STRESS_LIST_TRAIN,
-        c_load_type=C_LOAD_TYPE_TRAIN,
-        c_load_list=C_LOAD_LIST_TRAIN,
-        temp_idle=30,
-        num_devices=NUM_DEVICES_TRAIN,
-        p_var=0.1,
-        t_stress=10,
-        export_dir=file_name,
-    )
-    end_time = t.time()
-    elapsed_time = end_time - start_time
-    print("Successfully generated training data!")
-
-    # Write statistics to file
-    with open(
-        f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.txt", "w"
-    ) as f:
-        f.write(f"Total simulation time: {elapsed_time:.2f} (s)\n")
-        f.write(
-            f"Avg. simulation time per env. condition: {elapsed_time / num_train_sims:.2f} (s)\n"
+        num_train_sims = (
+            len(VDD_RATIO_LIST_TRAIN)
+            * len(INPUT_SIG_PROB_LIST_TRAIN)
+            * len(TEMP_STRESS_LIST_TRAIN)
         )
+        if C_LOAD_TYPE_TRAIN == "deterministic":
+            num_train_sims *= len(C_LOAD_LIST_TRAIN)
+
+        if DEBUG:
+            print("*** Debug mode enabled ***\n")
+
+        print(
+            f"\nGenerating training data for cell {cell_type} at technology node {tech_node}..."
+        )
+        start_time = t.time()
+        gen_simulated_data(
+            cell_type=cell_type,
+            tech_node=tech_node,
+            vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TRAIN,
+            input_sig_prob_list=INPUT_SIG_PROB_LIST_TRAIN,
+            temp_stress_list=TEMP_STRESS_LIST_TRAIN,
+            c_load_type=C_LOAD_TYPE_TRAIN,
+            c_load_list=C_LOAD_LIST_TRAIN,
+            temp_idle=30,
+            num_devices=NUM_DEVICES_TRAIN,
+            p_var=0.1,
+            t_stress=10,
+            export_dir=file_name,
+        )
+        end_time = t.time()
+        elapsed_time = end_time - start_time
+        print("Successfully generated training data!")
+
+        # Write statistics to file
+        with open(
+            f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.txt", "w"
+        ) as f:
+            f.write(f"Total simulation time: {elapsed_time:.2f} (s)\n")
+            f.write(
+                f"Avg. simulation time per env. condition: {elapsed_time / num_train_sims:.2f} (s)\n"
+            )
 
     ############################################################################
     ### Testing
     ############################################################################
-    # Define sets of operational conditions
-    NUM_DEVICES_TEST = 10
-    C_LOAD_TYPE_TEST = "deterministic"
-    if not DEBUG:
-        VDD_RATIO_LIST_TEST = [0.9, 1.0, 1.1]
-        INPUT_SIG_PROB_LIST_TEST = [0.1, 0.5, 1.0]
-        TEMP_STRESS_LIST_TEST = [-40, 30.0, 60.0, 125.0]
-        C_LOAD_LIST_TEST = [0.1e-15, 5e-15, 25e-15, 50e-15]
-    else:
-        # DEBUG ONLY
-        VDD_RATIO_LIST_TEST = [1.1]
-        INPUT_SIG_PROB_LIST_TEST = [1.0]
-        TEMP_STRESS_LIST_TEST = [120.0]
-        C_LOAD_LIST_TEST = [20e-15]
+    if GEN_TEST_DATA:
+        # Define sets of operational conditions
+        NUM_DEVICES_TEST = 10
+        C_LOAD_TYPE_TEST = "deterministic"
+        if not DEBUG:
+            VDD_RATIO_LIST_TEST = [0.9, 1.0, 1.1]
+            INPUT_SIG_PROB_LIST_TEST = [0.1, 0.5, 1.0]
+            TEMP_STRESS_LIST_TEST = [-40, 30.0, 60.0, 125.0]
+            C_LOAD_LIST_TEST = [0.1e-15, 5e-15, 25e-15, 50e-15]
+        else:
+            # DEBUG ONLY
+            VDD_RATIO_LIST_TEST = [1.1]
+            INPUT_SIG_PROB_LIST_TEST = [1.0]
+            TEMP_STRESS_LIST_TEST = [120.0]
+            C_LOAD_LIST_TEST = [20e-15]
 
-    # Generate simulated data
-    print(
-        f"\nGenerating test data for cell {cell_type} at technology node {tech_node}..."
-    )
-    # 1. Same process, different process variations
-    file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.2.csv"
-    gen_simulated_data(
-        cell_type=cell_type,
-        tech_node=tech_node,
-        vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TEST,
-        input_sig_prob_list=INPUT_SIG_PROB_LIST_TEST,
-        temp_stress_list=TEMP_STRESS_LIST_TEST,
-        c_load_type=C_LOAD_TYPE_TEST,
-        c_load_list=C_LOAD_LIST_TEST,
-        temp_idle=30,
-        num_devices=NUM_DEVICES_TEST,
-        p_var=0.2,
-        t_stress=15,
-        export_dir=file_name,
-    )
-
-    # 2. Same process, different corners
-    tech_nodes = ["45_ss", "45_ff"]
-    for tech_node in tech_nodes:
-        file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
+        # Generate simulated data
+        print(
+            f"\nGenerating test data for cell {cell_type} at technology node {tech_node}..."
+        )
+        # 1. Same process, different process variations
+        file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.2.csv"
         gen_simulated_data(
             cell_type=cell_type,
             tech_node=tech_node,
@@ -411,29 +399,48 @@ def main(argv):
             c_load_list=C_LOAD_LIST_TEST,
             temp_idle=30,
             num_devices=NUM_DEVICES_TEST,
-            p_var=0.1,
+            p_var=0.2,
             t_stress=15,
             export_dir=file_name,
         )
 
-    # 3. Different processes
-    tech_nodes = ["7_tt", "15"]
-    for tech_node in tech_nodes:
-        file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
-        gen_simulated_data(
-            cell_type=cell_type,
-            tech_node=tech_node,
-            vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TEST,
-            input_sig_prob_list=INPUT_SIG_PROB_LIST_TEST,
-            temp_stress_list=TEMP_STRESS_LIST_TEST,
-            c_load_type=C_LOAD_TYPE_TEST,
-            c_load_list=C_LOAD_LIST_TEST,
-            temp_idle=30,
-            num_devices=NUM_DEVICES_TEST,
-            p_var=0.1,
-            t_stress=15,
-            export_dir=file_name,
-        )
+        # 2. Same process, different corners
+        tech_nodes = ["45_ss", "45_ff"]
+        for tech_node in tech_nodes:
+            file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
+            gen_simulated_data(
+                cell_type=cell_type,
+                tech_node=tech_node,
+                vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TEST,
+                input_sig_prob_list=INPUT_SIG_PROB_LIST_TEST,
+                temp_stress_list=TEMP_STRESS_LIST_TEST,
+                c_load_type=C_LOAD_TYPE_TEST,
+                c_load_list=C_LOAD_LIST_TEST,
+                temp_idle=30,
+                num_devices=NUM_DEVICES_TEST,
+                p_var=0.1,
+                t_stress=15,
+                export_dir=file_name,
+            )
+
+        # 3. Different processes
+        tech_nodes = ["7_tt", "15"]
+        for tech_node in tech_nodes:
+            file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
+            gen_simulated_data(
+                cell_type=cell_type,
+                tech_node=tech_node,
+                vdd_stress2idle_ratio_list=VDD_RATIO_LIST_TEST,
+                input_sig_prob_list=INPUT_SIG_PROB_LIST_TEST,
+                temp_stress_list=TEMP_STRESS_LIST_TEST,
+                c_load_type=C_LOAD_TYPE_TEST,
+                c_load_list=C_LOAD_LIST_TEST,
+                temp_idle=30,
+                num_devices=NUM_DEVICES_TEST,
+                p_var=0.1,
+                t_stress=15,
+                export_dir=file_name,
+            )
 
 
 ################################################################################

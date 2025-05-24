@@ -156,8 +156,7 @@ class StdCell:
         """
         Checks model parameters integrity and fixes them if necessary.
         """
-        if self.params["operational"]["workload"] < WORKLOAD_ZERO_VAL:
-            self.params["operational"]["workload"] = WORKLOAD_ZERO_VAL
+        pass
 
     def v_th_n_eqn(self, init: float, hci_shift: float, cond: float) -> float:
         """
