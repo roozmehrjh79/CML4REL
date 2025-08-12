@@ -1,0 +1,1 @@
+File created to prevent Git from ignoring possible empty directory.

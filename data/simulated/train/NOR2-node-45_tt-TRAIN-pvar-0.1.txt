@@ -1,0 +1,2 @@
+Total simulation time: 37896.47 (s)
+Avg. simulation time per env. condition: 9.57 (s)

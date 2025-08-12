@@ -320,7 +320,7 @@ def main(argv):
                 C_LOAD_LIST_TRAIN = [0.1e-15, 20e-15]
 
         # Generate simulated data for training
-        file_name = f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.csv"
+        file_name = f"./data/simulated/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.csv"
 
         num_train_sims = (
             len(VDD_RATIO_LIST_TRAIN)
@@ -357,7 +357,7 @@ def main(argv):
 
         # Write statistics to file
         with open(
-            f"./data/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.txt", "w"
+            f"./data/simulated/train/{cell_type}-node-{tech_node}-TRAIN-pvar-0.1.txt", "w"
         ) as f:
             f.write(f"Total simulation time: {elapsed_time:.2f} (s)\n")
             f.write(
@@ -388,7 +388,7 @@ def main(argv):
             f"\nGenerating test data for cell {cell_type} at technology node {tech_node}..."
         )
         # 1. Same process, different process variations
-        file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.2.csv"
+        file_name = f"./data/simulated/test/{cell_type}-node-{tech_node}-TEST-pvar-0.2.csv"
         gen_simulated_data(
             cell_type=cell_type,
             tech_node=tech_node,
@@ -407,7 +407,7 @@ def main(argv):
         # 2. Same process, different corners
         tech_nodes = ["45_ss", "45_ff"]
         for tech_node in tech_nodes:
-            file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
+            file_name = f"./data/simulated/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
             gen_simulated_data(
                 cell_type=cell_type,
                 tech_node=tech_node,
@@ -426,7 +426,7 @@ def main(argv):
         # 3. Different processes
         tech_nodes = ["7_tt", "15"]
         for tech_node in tech_nodes:
-            file_name = f"./data/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
+            file_name = f"./data/simulated/test/{cell_type}-node-{tech_node}-TEST-pvar-0.1.csv"
             gen_simulated_data(
                 cell_type=cell_type,
                 tech_node=tech_node,

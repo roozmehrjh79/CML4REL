@@ -1,0 +1,458 @@
+# Copyright (c) 2025 Roozmehr Jalilian
+# SPDX-License-Identifier: Apache-2.0
+# Utility functions & classes
+import numpy as np
+from numpy.typing import ArrayLike
+import pandas as pd
+from pandas import DataFrame
+import seaborn as sns
+import matplotlib.pyplot as plt
+from typing import Dict, Tuple
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch import Tensor
+from torch.utils.data import Dataset
+from pandas import Timedelta
+
+################################################################################
+### Global parameters
+################################################################################
+ROOT_DIR = "/home/roozmehr/Projects/CML4REL"
+TRAIN_DATASET_DIR = "data/processed/train"
+TEST_DATASET_DIR = "data/processed/test"
+MODEL_DIR = "models"
+PLOT_DIR = "plots"
+
+
+################################################################################
+### Utility functions
+################################################################################
+def calc_var(base_val: float, p_var: float) -> float:
+    """
+    Calculates the standard deviation for a normal random variable based on relative variation percentage.
+
+    Parameters
+    ----------
+    base_val : float
+        Base value
+    p_var : float
+        Variation percentage equivalent to 3-sigma deviation
+
+    Returns
+    -------
+    float
+        Equivalent standard deviation
+    """
+    # 3 * sigma = p_var * base_val
+    sigma = abs(p_var * base_val / 3)
+    if sigma == 0:  # put just in case Gerabaldi throws an error for zero deviation
+        sigma = 1e-5
+
+    return sigma
+
+
+def days_to_years(v: Timedelta) -> int:
+    return v.days // 360
+
+
+def dict_to_device(orig: Dict[str, Tensor], device: str):
+    new = {}
+    for k, v in orig.items():
+        if isinstance(v, Tensor):
+            new[k] = v.to(device)
+        elif isinstance(v, list):
+            new[k] = [item.to(device) for item in v if isinstance(item, Tensor)]
+        else:
+            new[k] = (
+                v  # If it's neither a tensor nor a list of tensors, leave it unchanged
+            )
+    return new
+
+
+def mse_loss(y_pred: Tensor, y_true: Tensor) -> Tensor:
+    mse = F.mse_loss(y_pred, y_true)
+    return mse
+
+
+def heteroscedastic_loss(mean: Tensor, log_var: Tensor, y_true: Tensor) -> Tensor:
+    precision = torch.exp(-log_var)
+    mse = torch.mean(0.5 * precision * (y_true - mean) ** 2 + log_var)
+    return mse
+
+
+def init_weights(module: nn.Module):
+    if isinstance(module, nn.Linear):
+        nn.init.xavier_uniform_(module.weight)
+        if module.bias is not None:
+            nn.init.constant_(module.bias, 0)
+
+
+################################################################################
+### Utility classes
+################################################################################
+class PropagationDelayDataset(Dataset):
+    """
+    Custom `Dataset` object for storing the propagation delay dataset values.
+    """
+
+    def __init__(
+        self, csv_file: str, trimmed_size: float = 1.0, remove_outliers: bool = True
+    ):
+        # Read data from .csv file
+        self.df_raw = pd.read_csv(csv_file)
+
+        # Store unique values of the dataset features
+        self.num_devices = self.df_raw.nunique()["device id"]
+        self.c_load_list = list(self.df_raw["load capacitance"].unique())
+        self.temp_stress_list = list(self.df_raw["stress temperature"].unique())
+        self.input_sig_prob_list = list(
+            self.df_raw["input signal probability"].unique()
+        )
+        self.t_stress_list = list(self.df_raw["stress time"].unique())
+        self.vdd_stress2idle_ratio_list = list(
+            self.df_raw["stress to idle vdd ratio"].unique()
+        )
+
+        # Process the dataframe
+        self.df = self.df_raw.copy()
+        self.df["load capacitance"] = self.df["load capacitance"].apply(
+            lambda x: np.log10(1e15 * x)
+        )  # scaling from F to fF and taking the log
+        # self.df["propagation delay diff"] = self.df["propagation delay diff"].apply(
+        #     np.log1p
+        # )  # taking the log to mitigate distribution non-uniformity
+        # self.df = self.df.fillna(0)  # replace potential NaN values with 0
+
+        # Trim dataset if specified
+        # Old method:
+        # if trimmed_size < 1.0:
+        #     drop_indices = np.random.choice(
+        #         self.df.index,
+        #         int((1 - trimmed_size) * len(self.df.index)),
+        #         replace=False,
+        #     )
+        #     self.df = self.df.drop(drop_indices)
+
+        # New method
+        if trimmed_size < 1.0:
+            n_dev_omit = self.num_devices - round(self.num_devices * trimmed_size)
+            self.df = self.df[self.df["device id"] >= n_dev_omit]
+
+        # Remove outliers if specified
+        if remove_outliers:
+            # q_low = self.df["propagation delay diff"].quantile(0.01)
+            q_hi = self.df["propagation delay diff"].quantile(0.99)
+            self.df = self.df[
+                (self.df["propagation delay diff"] < q_hi)
+                # & (self.df["propagation delay diff"] > q_low)
+                & (self.df["propagation delay diff"] >= 0)
+            ]
+
+        # Drop columns that aren't needed
+        self.df = self.df.drop(
+            columns=[
+                "device id",
+                "n_1 threshold voltage diff",
+                "p_1 threshold voltage diff",
+            ]
+        )
+
+        # Re-order the dataframe
+        self.cols_ordered = [
+            "propagation delay diff",
+            "load capacitance",
+            "input signal probability",
+            "stress to idle vdd ratio",
+            "stress temperature",
+            "average w_l ratio",
+            "stress time",
+        ]
+        self.df = self.df[self.cols_ordered]
+
+        # Get mean & STD of each column (used for normalizing)
+        self.means = {}
+        self.stds = {}
+
+        for col in self.cols_ordered:
+            self.means[col] = self.df[col].mean()
+            self.stds[col] = self.df[col].std()
+
+    def uniformize(self, num_bins: int = 50, samples_per_bin: int = 1000):
+        """Makes the target label distribution as uniform as possible."""
+        # Re-transform the target label from log to scalar
+        # self.df["propagation delay diff"] = self.df["propagation delay diff"].apply(
+        #     np.expm1
+        # )
+
+        # Divide the dataframe into equal-width bins
+        self.df["bin_number"] = pd.cut(
+            self.df["propagation delay diff"], bins=num_bins, labels=False
+        )
+
+        # Sample uniformly from each bin
+        self.df = self.df.groupby("bin_number").apply(
+            lambda x: x.sample(n=samples_per_bin, replace=True)
+        )
+
+        # Drop the bin number column
+        self.df = self.df.drop(columns=["bin_number"])
+
+        # Reset dataframe index
+        self.df = self.df.reset_index(drop=True)
+
+        # # Transform the target label from scalar to log
+        # self.df["propagation delay diff"] = self.df["propagation delay diff"].apply(
+        #     np.log1p
+        # )
+
+        #
+
+        # Re-calculate means and standard deviations
+        keys = self.means.keys()
+        for key in keys:
+            self.df[key] = (self.df[key] - self.means[key]) / self.stds[key]
+            self.means[key] = self.df[key].mean()
+            self.stds[key] = self.df[key].std()
+
+    def normalize(
+        self,
+        means: Dict[str, float] | None = None,
+        stds: Dict[str, float] | None = None,
+    ):
+        keys = self.means.keys()
+
+        if (means is None) or (stds is None):
+            for key in keys:
+                self.df[key] = (self.df[key] - self.means[key]) / self.stds[key]
+        else:
+            for key in keys:
+                self.df[key] = (self.df[key] - means[key]) / stds[key]
+
+        for key in keys:
+            self.means[key] = self.df[key].mean()
+            self.stds[key] = self.df[key].std()
+
+    def get_sample(
+        self,
+        dev_id: int | None = None,
+        op_conds: Dict[str, float] | None = None,
+        plot: bool = False,
+        ret_tensor: bool = True,
+    ) -> Tuple[int, Dict[str, float], list[Dict[str, float]] | DataFrame]:
+        if dev_id is None:
+            dev_id = np.random.randint(0, self.num_devices)
+        if op_conds is None:
+            op_conds = {
+                "load capacitance": np.random.choice(self.c_load_list),
+                "stress temperature": np.random.choice(self.temp_stress_list),
+                "input signal probability": np.random.choice(self.input_sig_prob_list),
+                "stress to idle vdd ratio": np.random.choice(
+                    self.vdd_stress2idle_ratio_list
+                ),
+            }
+        else:
+            if "load capacitance" not in op_conds.keys():
+                op_conds["load capacitance"] = np.random.choice(self.c_load_list)
+            if "stress temperature" not in op_conds.keys():
+                op_conds["stress temperature"] = np.random.choice(self.temp_stress_list)
+            if "input signal probability" not in op_conds.keys():
+                op_conds["input signal probability"] = np.random.choice(
+                    self.input_sig_prob_list
+                )
+            if "stress to idle vdd ratio" not in op_conds.keys():
+                op_conds["stress to idle vdd ratio"] = np.random.choice(
+                    self.vdd_stress2idle_ratio_list
+                )
+
+        # Filter (raw) dataset to get degradation over time for one device over
+        # a single set of operating conditions
+        filter_cond = (
+            (self.df_raw["device id"] == dev_id)
+            & (self.df_raw["load capacitance"] == op_conds["load capacitance"])
+            & (self.df_raw["stress temperature"] == op_conds["stress temperature"])
+            & (
+                self.df_raw["input signal probability"]
+                == op_conds["input signal probability"]
+            )
+            & (
+                self.df_raw["stress to idle vdd ratio"]
+                == op_conds["stress to idle vdd ratio"]
+            )
+        )
+        df_tmp = self.df_raw.loc[filter_cond]
+        op_conds["average w_l ratio"] = df_tmp["average w_l ratio"].iloc[0]
+
+        # Feature vector and target labels for all time steps
+        df_tmp2 = df_tmp.drop(
+            columns=[
+                "device id",
+                "n_1 threshold voltage diff",
+                "p_1 threshold voltage diff",
+            ]
+        )
+
+        # Re-order sampled dataframe like self.df
+        df_tmp2 = df_tmp2[self.cols_ordered]
+
+        # Very important: Must re-apply any transformations done in self.df here
+        # as well
+        df_tmp2["load capacitance"] = df_tmp2["load capacitance"].apply(
+            lambda x: np.log10(1e15 * x)
+        )  # scaling from F to fF and taking the log
+        # df_tmp2["propagation delay diff"] = df_tmp2["propagation delay diff"].apply(
+        #     np.log1p
+        # )  # taking the log to mitigate distribution non-uniformity
+        # df_tmp2 = df_tmp2.fillna(0)  # replace potential NaN values with 0
+
+        features_list = df_tmp2.iloc[:, 1:]
+        target_list = df_tmp2.iloc[:, 0]
+
+        # Get sample data
+        if ret_tensor:
+            # sample_data = []
+            # for row in df_tmp2.itertuples():
+            #     sample_data.append(
+            #         {
+            #             "features": torch.tensor(features_list.loc[row.Index]),
+            #             "target": torch.tensor(target_list.loc[row.Index]),
+            #         }
+            #     )
+            sample_data = torch.tensor(df_tmp2.values)
+        else:
+            sample_data = df_tmp2.copy()
+
+        # Plotting
+        if plot:
+            # Prepare plots
+            fig = plt.figure(figsize=(16, 6), dpi=300)
+            label = (
+                r"$\overline{(W/L)}$="
+                + f"{op_conds['average w_l ratio']:.2f},     "
+                + r"$C_L=$"
+                + f"{op_conds['load capacitance'] * 1e15:.2f} (fF),     "
+                + r"$T=$"
+                + f"{op_conds['stress temperature']} (C),     "
+                + r"$\lambda=$"
+                + f"{op_conds['input signal probability']:.1f},     "
+                + r"$V_{strs}/V_{DD}=$"
+                + f"{op_conds['stress to idle vdd ratio']:.1f}"
+            )
+
+            t_stress = df_tmp["stress time"]
+
+            fig.suptitle(label)
+            axes = fig.subplots(1, 2)
+            axes[0].set_title(
+                "Abs. value of change in threshold voltage vs. stress time"
+            )
+            axes[0].set_xticks(np.arange(min(t_stress), max(t_stress) + 1, 1.0))
+            axes[0].set_xlabel("Stress time (years)")
+            axes[0].set_ylabel(r"$\left| \Delta V_{th} \right|$ (mV)")
+            axes[0].grid()
+            axes[1].set_title("Change in gate propagation delay vs. stress time")
+            axes[1].set_xticks(np.arange(min(t_stress), max(t_stress) + 1, 1.0))
+            axes[1].set_xlabel("Stress time (years)")
+            axes[1].set_ylabel(r"$\Delta t_{pd}$ (ps)")
+            axes[1].grid()
+
+            # Plot v_th over time
+            v_th_p = np.abs(df_tmp["p_1 threshold voltage diff"]) * 1e3
+            v_th_n = np.abs(df_tmp["n_1 threshold voltage diff"]) * 1e3
+            axes[0].plot(t_stress, v_th_p, c="blue", label="PMOS")
+            axes[0].plot(t_stress, v_th_n, c="red", label="NMOS")
+            axes[0].legend()
+
+            # Plot propagation delay diff over time
+            t_pd = df_tmp["propagation delay diff"]
+            axes[1].plot(t_stress, t_pd, c="purple")
+
+        return (dev_id, op_conds, sample_data)
+
+    def plot_histogram(
+        self,
+        num_bins: int = 10,
+        limits: list[int] | None = None,
+        cell_name: str = "standard cell",
+    ):
+        # Re-transform target label to actual value
+        df_filtered = self.df.copy()
+        # df_filtered["propagation delay diff"] = df_filtered[
+        #     "propagation delay diff"
+        # ].apply(np.expm1)
+
+        # Filter dataset if specified
+        if limits is not None:
+            df_filtered = df_filtered[
+                (df_filtered["propagation delay diff"] > limits[0])
+                & (df_filtered["propagation delay diff"] < limits[1])
+            ]
+
+        # Plot histogram
+        fig, ax = plt.subplots(figsize=(16, 6), dpi=300)
+        df_filtered.hist(column="propagation delay diff", bins=num_bins, ax=ax)
+        ax.set_title(f"Histogram of propagation delay changes for {cell_name}")
+        ax.set_xlabel("Value (ps)")
+        ax.set_ylabel("Frequency")
+
+    def plot_correlation_matrix(self):
+        col_labels = [
+            r"$\Delta t_{pd}$",
+            r"$C_L$",
+            r"$\lambda$",
+            r"$V_{strs}/V_{DD}$",
+            r"$T$",
+            r"$\overline{(W/L)}$",
+            r"$t_{strs}$",
+        ]
+        corr_matrix = self.df.corr(method="pearson")
+        mask = np.triu(np.ones_like(corr_matrix, dtype=bool))
+
+        fig = plt.figure(figsize=(8, 6), dpi=300)
+        sns.heatmap(
+            corr_matrix,
+            mask=mask,
+            annot=True,
+            xticklabels=col_labels,
+            yticklabels=col_labels,
+            cmap="viridis",
+            fmt=".2f",
+            linewidths=0.5,
+            cbar_kws={"shrink": 0.75},
+        )
+        plt.title("Correlation matrix")
+
+    def print_statistics(self):
+        """Prints a list of device specs."""
+        print("Number of devices:", self.num_devices)
+        print("Load capacitances:", self.c_load_list)
+        print("Stress temperatures:", self.temp_stress_list)
+        print("Input signal probabilities:", self.input_sig_prob_list)
+        print("Stress to supply voltage ratios:", self.vdd_stress2idle_ratio_list)
+
+        print("\n")
+        print(
+            "Max change in propagation delay (in ps):",
+            # np.expm1(self.df["propagation delay diff"].max()),
+            self.df["propagation delay diff"].max(),
+        )
+        print(
+            "Min change in propagation delay (in ps):",
+            # np.expm1(self.df["propagation delay diff"].min()),
+            self.df["propagation delay diff"].min(),
+        )
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __getitem__(self, idx: int | Tensor) -> Dict[str, Tensor]:
+        if torch.is_tensor(idx):
+            idx = int(idx)
+
+        features = self.df.iloc[idx, 1:]
+        target = self.df.iloc[idx, 0]
+
+        features = torch.tensor(features)
+        target = torch.tensor(target)
+
+        return {"features": features, "target": target}
