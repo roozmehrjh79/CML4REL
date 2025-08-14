@@ -133,7 +133,7 @@ class MonteCarloDropoutMLP(nn.Module):
         mean = self.mean_layer(out)
         if self.mode == "heteroscedastic":
             log_var = self.var_layer(out)
-            return (mean, log_var)
+            return mean, log_var
 
         return mean
 
@@ -192,7 +192,7 @@ def train_eval_model(
         threshold_mode="rel",
     )
 
-    for epoch in NUM_EPOCHS_MAX:
+    for epoch in range(NUM_EPOCHS_MAX):
         # End training if reached optimal point
         if reached_optimum:
             break
@@ -225,7 +225,7 @@ def train_eval_model(
         # Validation loop
         model.eval()
         running_loss = []
-        for i, (x_batch, y_batch) in enumerate(train_loader):
+        for i, (x_batch, y_batch) in enumerate(val_loader):
             # Get current batch size
             batch_size_val = y_batch.shape[0]
 
@@ -253,7 +253,7 @@ def train_eval_model(
         # Step learning rate scheduler
         scheduler.step(val_loss)
 
-        # Check if we've reached local optima
+        # Check if we've reached local optimum
         loss_check_counter += 1
         rel_diff = (best_loss_so_far - val_loss) / best_loss_so_far
         if rel_diff >= loss_check_threshold:  # found a better optima
@@ -270,6 +270,7 @@ def objective(trial: Trial) -> float:
     uniformize_data = trial.suggest_categorical("uniformize_data", [True, False])
 
     # Load dataset
+    # TODO: Make it so that the dataset is generated & pre-processed in another function
     train_dataset = PropagationDelayDataset(
         csv_file=f"{ROOT_DIR}/{TRAIN_DATASET_DIR}/{STD_CELL}-node-45_tt-TRAIN-pvar-0.1.csv",
         trimmed_size=0.5,
@@ -286,8 +287,9 @@ def objective(trial: Trial) -> float:
 
     # Split dataset into train & validation segments
     X_train, y_train, X_val, y_val = split_train_test(X, y, VAL_PERCENTAGE, RANDOM_SEED)
-    
-    
+
+    # TODO: Call all the other functions here, and return an accuracy metric as
+    # the objective function's output
 
 
 ################################################################################
@@ -298,6 +300,8 @@ def main(argv):
     if not USE_RANDOM_SEED:
         torch.manual_seed(RANDOM_SEED)
         np.random.seed(RANDOM_SEED)
+        
+    # TODO: Decode given commandline arguments and pass them to target functions
 
 
 ################################################################################
