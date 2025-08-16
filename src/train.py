@@ -166,6 +166,10 @@ def define_model(trial: Trial) -> nn.Module:
     return model
 
 
+# TODO: Either modify the current train & eval function, or write a new one
+# specific for XGBoost models
+
+
 def train_eval_model(
     model: nn.Module,
     optimizer: Optimizer,
@@ -300,7 +304,7 @@ def main(argv):
     if not USE_RANDOM_SEED:
         torch.manual_seed(RANDOM_SEED)
         np.random.seed(RANDOM_SEED)
-        
+
     # TODO: Decode given commandline arguments and pass them to target functions
 
 
