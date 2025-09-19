@@ -81,6 +81,11 @@ def gen_simulated_data(
         params=target_node["n-channel specs"]["hci"],
     )
     target_cell.set_params(
+        param_type="n-channel specs",
+        param_subtype="bti",
+        params=target_node["n-channel specs"]["bti"],
+    )
+    target_cell.set_params(
         param_type="p-channel specs",
         param_subtype="process",
         params=target_node["p-channel specs"]["process"],
