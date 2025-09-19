@@ -1,6 +1,7 @@
 # Copyright (c) 2025 Roozmehr Jalilian
 # SPDX-License-Identifier: Apache-2.0
 # Utility functions & classes
+import math
 import numpy as np
 from numpy.typing import ArrayLike
 import pandas as pd
@@ -18,7 +19,7 @@ from pandas import Timedelta
 ################################################################################
 ### Directory paths
 ################################################################################
-ROOT_DIR = "/home/roozmehr/Projects/CML4REL"
+ROOT_DIR = "/Users/roozmehr/Projects/CML4REL"
 TRAIN_DATASET_DIR = "data/processed/train"
 TEST_DATASET_DIR = "data/processed/test"
 MODEL_DIR = "models"
@@ -74,6 +75,10 @@ def mse_loss(y_pred: Tensor, y_true: Tensor) -> Tensor:
     mse = F.mse_loss(y_pred, y_true)
     return mse
 
+def log_cosh_loss(y_pred: Tensor, y_true: Tensor) -> Tensor:
+    def _log_cosh(x: Tensor) -> Tensor:
+        return x + F.softplus(-2. * x) - math.log(2.0)
+    return torch.mean(_log_cosh(y_pred - y_true))
 
 def heteroscedastic_loss(mean: Tensor, log_var: Tensor, y_true: Tensor) -> Tensor:
     precision = torch.exp(-log_var)
@@ -418,6 +423,7 @@ class PropagationDelayDataset(Dataset):
         num_bins: int = 10,
         limits: list[int] | None = None,
         cell_name: str = "standard cell",
+        pdf_mode: bool = False,
     ):
         # Re-transform target label to actual value
         df_filtered = self.df.copy()
@@ -434,12 +440,16 @@ class PropagationDelayDataset(Dataset):
 
         # Plot histogram
         fig, ax = plt.subplots(figsize=(16, 6), dpi=300)
-        df_filtered.hist(column=self.target_label, bins=num_bins, ax=ax)
-        ax.set_title(f"Histogram of propagation delay changes for {cell_name}")
-        ax.set_xlabel("Value (ps)")
-        ax.set_ylabel("Frequency")
+        df_filtered.hist(column=self.target_label, bins=num_bins, ax=ax, density=pdf_mode)
+        ax.set_xlabel(r"$\Delta t_{pd}$ (ps)")
+        if pdf_mode:
+            ax.set_title(f"PDF of propagation delay shifts for {cell_name}")
+            ax.set_ylabel("Probability density")
+        else:
+            ax.set_title(f"Histogram of propagation delay shifts for {cell_name}")
+            ax.set_ylabel("Frequency")
 
-    def plot_correlation_matrix(self):
+    def plot_correlation_matrix(self, title: str = "Correlation matrix"):
         col_labels = [
             r"$\Delta t_{pd}$",
             r"$C_L$",
@@ -464,7 +474,7 @@ class PropagationDelayDataset(Dataset):
             linewidths=0.5,
             cbar_kws={"shrink": 0.75},
         )
-        plt.title("Correlation matrix")
+        plt.title(title)
 
     def print_statistics(self):
         """Prints a list of device specs."""

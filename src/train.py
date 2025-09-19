@@ -166,9 +166,7 @@ def define_model(trial: Trial) -> nn.Module:
     return model
 
 
-# TODO: Either modify the current train & eval function, or write a new one
-# specific for XGBoost models
-
+# TODO: (Optional: Make a new function for XGBoost)
 
 def train_eval_model(
     model: nn.Module,
@@ -257,7 +255,7 @@ def train_eval_model(
         # Step learning rate scheduler
         scheduler.step(val_loss)
 
-        # Check if we've reached local optimum
+        # Check if we've reached the local optimum
         loss_check_counter += 1
         rel_diff = (best_loss_so_far - val_loss) / best_loss_so_far
         if rel_diff >= loss_check_threshold:  # found a better optima
@@ -269,31 +267,36 @@ def train_eval_model(
     return val_loss
 
 
-def objective(trial: Trial) -> float:
+def objective(trial: Trial, dataset: PropagationDelayDataset) -> float:
     """Objective function for Optuna."""
     uniformize_data = trial.suggest_categorical("uniformize_data", [True, False])
 
-    # Load dataset
-    # TODO: Make it so that the dataset is generated & pre-processed in another function
-    train_dataset = PropagationDelayDataset(
-        csv_file=f"{ROOT_DIR}/{TRAIN_DATASET_DIR}/{STD_CELL}-node-45_tt-TRAIN-pvar-0.1.csv",
-        trimmed_size=0.5,
-        remove_outliers=False,
-    )
-
     # Make dataset more uniform (if specified)
     if uniformize_data:
-        train_dataset.uniformize(num_bins=NUM_BINS, samples_per_bin=NUM_SAMPLES_PER_BIN)
+        dataset.uniformize(num_bins=NUM_BINS, samples_per_bin=NUM_SAMPLES_PER_BIN)
 
     # Initialize dataset tensors
-    train_dataset.init_tensors(move_to_gpu=False)
-    X, y = train_dataset.X, train_dataset.y
+    dataset.init_tensors(move_to_gpu=False)
+    X, y = dataset.X, dataset.y
 
     # Split dataset into train & validation segments
     X_train, y_train, X_val, y_val = split_train_test(X, y, VAL_PERCENTAGE, RANDOM_SEED)
 
     # TODO: Call all the other functions here, and return an accuracy metric as
     # the objective function's output
+
+    # Create dataloaders
+    train_loader = DataLoader()
+    
+    # Initialize model
+    model = define_model(trial)
+
+    # Set optimizer
+    optimizer = AdamW(model.parameters(), lr=1e-3)
+
+    # Perform the train & validation loop
+
+    
 
 
 ################################################################################

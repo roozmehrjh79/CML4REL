@@ -8,7 +8,8 @@ from typing import Dict
 import numpy as np
 
 # Path configuration
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../gerabaldi")))
+sys.path.insert(0, os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "../gerabaldi")))
 import gerabaldi
 from gerabaldi.models import *
 
@@ -16,20 +17,20 @@ from deg_models import bti_v_th_shift_empirical, hci_v_th_shift_empirical
 from utils import calc_var
 from constants import CELSIUS_TO_KELVIN, VACUUM_PERMITTIVITY
 
-P_VAR_DEFAULT = 0.001
-VAR_TEMP_DEFAULT = 0.01
-VAR_VDD_DEFAULT = 0.0003
-VAR_WORKLOAD_DEFAULT = 0.0003
+P_VAR_DEFAULT = 0.00001
+VAR_TEMP_DEFAULT = 0.00003
+VAR_VDD_DEFAULT = 0.00003
+VAR_WORKLOAD_DEFAULT = 0.00003
 WORKLOAD_ZERO_VAL = 1e-8
 
 
 class StdCell:
     def __init__(
-        self,
-        num_nmos: int,
-        num_pmos: int,
-        device_type: str = "CMOS",
-        c_load_type: str = "deterministic",
+            self,
+            num_nmos: int,
+            num_pmos: int,
+            device_type: str = "CMOS",
+            c_load_type: str = "deterministic",
     ):
         self.params = {
             "device type": device_type,
@@ -45,6 +46,16 @@ class StdCell:
                     "h_fin": 0,
                     "t_fin": 0,
                     "l": 0,
+                },
+                # BTI-specific
+                "bti": {
+                    "a": 0,
+                    "b": 0,
+                    "c": 0,
+                    "d": 0,
+                    "m": 0,
+                    "n": 0,
+                    "e_a": 0,
                 },
                 # HCI-specific
                 "hci": {
@@ -107,8 +118,10 @@ class StdCell:
         self.deg_test: TestSpec
         self.test_env: PhysTestEnv
         self.degradable_params: list[str] = [
-            f"v_th_n_{i+1}" for i in range(num_nmos)
-        ] + [f"v_th_p_{i+1}" for i in range(num_pmos)]
+                                                f"v_th_n_{i + 1}" for i in
+                                                range(num_nmos)
+                                            ] + [f"v_th_p_{i + 1}" for i in
+                                                 range(num_pmos)]
         self.measurable_params: list[str] = [
             "w_n",
             "w_p",
@@ -122,10 +135,11 @@ class StdCell:
         ]
 
     def set_params(
-        self, param_type: str, param_subtype: str | None, params: Dict[str, float] | str
+            self, param_type: str, param_subtype: str | None,
+            params: Dict[str, float] | str
     ):
         """
-        Sets process-dependant and operational cell parameters.
+        Sets process-dependent and operational cell parameters.
 
         Parameters
         ----------
@@ -154,11 +168,12 @@ class StdCell:
 
     def validate_params(self):
         """
-        Checks model parameters integrity and fixes them if necessary.
+        Checks model parameters' integrity and fixes them if necessary.
         """
         pass
 
-    def v_th_n_eqn(self, init: float, hci_shift: float, cond: float) -> float:
+    def v_th_n_eqn(self, init: float, bti_shift: float, hci_shift: float,
+                   cond: float) -> float:
         """
         Computes n-channel threshold voltage degradation over time.
 
@@ -166,8 +181,10 @@ class StdCell:
         ----------
         init : float
             Initial threshold voltage value
+        bti_shift : float
+            Voltage shift due to PBTI
         hci_shift : float
-            Voltage shift due to HCI
+            Voltage shift due to nHCI
         cond : float
             Random variable condition (used in Gerabaldi)
 
@@ -176,10 +193,10 @@ class StdCell:
         float
             Degraded value of the threshold voltage
         """
-        return init + hci_shift + cond
+        return init + bti_shift + hci_shift + cond
 
     def v_th_p_eqn(
-        self, init: float, bti_shift: float, hci_shift: float, cond: float
+            self, init: float, bti_shift: float, hci_shift: float, cond: float
     ) -> float:
         """
         Computes p-channel threshold voltage degradation over time.
@@ -189,9 +206,9 @@ class StdCell:
         init : float
             Initial threshold voltage value
         bti_shift : float
-            Voltage shift due to BTI
+            Voltage shift due to NBTI
         hci_shift : float
-            Voltage shift due to HCI
+            Voltage shift due to pHCI
         cond : float
             Random variable condition (used in Gerabaldi)
 
@@ -229,7 +246,7 @@ class StdCell:
         return 0.0
 
     def wl_avg_ratio_eqn(
-        self, w_n, w_p, t_fin_n, t_fin_p, h_fin_n, h_fin_p, l_n, l_p
+            self, w_n, w_p, t_fin_n, t_fin_p, h_fin_n, h_fin_p, l_n, l_p
     ) -> float:
         """
         Computes average width to length ratio for a given device.
@@ -292,7 +309,7 @@ class StdCell:
             a=LatentVar(
                 Normal(
                     self.params[target_specs]["bti"]["a"],
-                    calc_var(self.params[target_specs]["bti"]["a"], p_var),
+                    calc_var(self.params[target_specs]["bti"]["a"], 0.05),
                 )
             ),
             b=LatentVar(
@@ -343,7 +360,7 @@ class StdCell:
             e_a=LatentVar(
                 Normal(
                     self.params[target_specs]["bti"]["e_a"],
-                    calc_var(self.params[target_specs]["bti"]["e_a"], p_var),
+                    calc_var(self.params[target_specs]["bti"]["e_a"], 0.03),
                 )
             ),
         )
@@ -387,19 +404,19 @@ class StdCell:
             v_0=LatentVar(
                 Normal(
                     self.params[target_specs]["hci"]["v_0"],
-                    calc_var(self.params[target_specs]["hci"]["v_0"], p_var),
+                    calc_var(self.params[target_specs]["hci"]["v_0"], 0.05),
                 )
             ),
             a=LatentVar(
                 Normal(
                     self.params[target_specs]["hci"]["a"],
-                    calc_var(self.params[target_specs]["hci"]["a"], p_var),
+                    calc_var(self.params[target_specs]["hci"]["a"], 0.05),
                 )
             ),
             e_a=LatentVar(
                 Normal(
                     self.params[target_specs]["hci"]["e_a"],
-                    calc_var(self.params[target_specs]["hci"]["e_a"], p_var),
+                    calc_var(self.params[target_specs]["hci"]["e_a"], 0.03),
                 )
             ),
             gamma_1=LatentVar(
@@ -452,7 +469,7 @@ class StdCell:
         return hci_shift
 
     def get_deg_mech_mdls(
-        self, channel_type: str, p_var: float
+            self, channel_type: str, p_var: float
     ) -> Dict[str, DegMechMdl]:
         """
         Generates models for degradation mechanisms for an arbitrary device.
@@ -471,8 +488,7 @@ class StdCell:
         """
         deg_mech_mdls = {}
         deg_mech_mdls["hci_shift"] = self.hci_deg_mdl(channel_type, p_var)
-        if channel_type == "p":
-            deg_mech_mdls["bti_shift"] = self.bti_deg_mdl(channel_type, p_var)
+        deg_mech_mdls["bti_shift"] = self.bti_deg_mdl(channel_type, p_var)
 
         return deg_mech_mdls
 
@@ -484,7 +500,8 @@ class StdCell:
                 Normal(
                     self.params["n-channel specs"]["process"]["mu"],
                     calc_var(
-                        self.params["n-channel specs"]["process"]["mu"], P_VAR_DEFAULT
+                        self.params["n-channel specs"]["process"]["mu"],
+                        P_VAR_DEFAULT
                     ),
                 )
             ),
@@ -492,7 +509,8 @@ class StdCell:
                 Normal(
                     self.params["p-channel specs"]["process"]["mu"],
                     calc_var(
-                        self.params["p-channel specs"]["process"]["mu"], P_VAR_DEFAULT
+                        self.params["p-channel specs"]["process"]["mu"],
+                        P_VAR_DEFAULT
                     ),
                 )
             ),
@@ -505,13 +523,15 @@ class StdCell:
             t_ox_n=LatentVar(
                 Normal(
                     self.params["n-channel specs"]["process"]["t_ox"],
-                    calc_var(self.params["n-channel specs"]["process"]["t_ox"], p_var),
+                    calc_var(self.params["n-channel specs"]["process"]["t_ox"],
+                             0.05),
                 )
             ),
             t_ox_p=LatentVar(
                 Normal(
                     self.params["p-channel specs"]["process"]["t_ox"],
-                    calc_var(self.params["p-channel specs"]["process"]["t_ox"], p_var),
+                    calc_var(self.params["p-channel specs"]["process"]["t_ox"],
+                             0.03),
                 )
             ),
         )
@@ -534,12 +554,13 @@ class StdCell:
 
             # Add entry to device model dictionary
             dev_mdl_dict[deg_param] = DegPrmMdl(
-                deg_mech_mdls=self.get_deg_mech_mdls(channel_type=channel, p_var=p_var),
+                deg_mech_mdls=self.get_deg_mech_mdls(channel_type=channel,
+                                                     p_var=p_var),
                 init_val_mdl=InitValMdl(
                     init_val=LatentVar(
                         Normal(
                             v_th_0,
-                            calc_var(v_th_0, p_var),
+                            calc_var(v_th_0, 0.1),
                         )
                     )
                 ),
@@ -550,7 +571,8 @@ class StdCell:
         for meas_param in self.measurable_params:
             if ("_n" in meas_param) or ("_p" in meas_param):
                 channel = meas_param[-1]  # `n` or `p`
-                param_name_base = meas_param[:-2]  # get rid of `_n` or `_p` suffix
+                param_name_base = meas_param[
+                    :-2]  # get rid of `_n` or `_p` suffix
                 base_val = self.params[f"{channel}-channel specs"]["process"][
                     param_name_base
                 ]
@@ -562,7 +584,8 @@ class StdCell:
                         )
                     },
                     init_val_mdl=InitValMdl(
-                        init_val=LatentVar(Normal(base_val, calc_var(base_val, p_var)))
+                        init_val=LatentVar(
+                            Normal(base_val, calc_var(base_val, 0.01)))
                     ),
                 )
             elif meas_param == "c_l":
@@ -596,7 +619,8 @@ class StdCell:
         p_in = self.params["operational"]["workload"]
         v_stress = self.params["operational"]["vdd_stress"]
         v_idle = self.params["operational"]["vdd_idle"]
-        temp_stress = self.params["operational"]["temp_stress"] + CELSIUS_TO_KELVIN
+        temp_stress = self.params["operational"][
+                          "temp_stress"] + CELSIUS_TO_KELVIN
         temp_idle = self.params["operational"]["temp_idle"] + CELSIUS_TO_KELVIN
         # Variations across devices
         var_workload = VAR_WORKLOAD_DEFAULT
@@ -669,7 +693,8 @@ class StdCell:
         )
 
     def simulate_degradation(self) -> SimReport:
-        test_result = gerabaldi.simulate(self.deg_test, self.dev_model, self.test_env)
+        test_result = gerabaldi.simulate(self.deg_test, self.dev_model,
+                                         self.test_env)
         return test_result
 
 
@@ -678,27 +703,27 @@ class Nand2(StdCell):
         super().__init__(num_nmos=2, num_pmos=2)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -741,27 +766,27 @@ class Nor2(StdCell):
         super().__init__(num_nmos=2, num_pmos=2)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -804,25 +829,25 @@ class Inv(StdCell):
         super().__init__(num_nmos=1, num_pmos=1)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_p_1: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_p_1: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -862,27 +887,27 @@ class Buf(StdCell):
         super().__init__(num_nmos=2, num_pmos=2)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -935,29 +960,29 @@ class And2(StdCell):
         super().__init__(num_nmos=3, num_pmos=3)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_n_3: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        v_th_p_3: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_n_3: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            v_th_p_3: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -1013,29 +1038,29 @@ class Or2(StdCell):
         super().__init__(num_nmos=3, num_pmos=3)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_n_3: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        v_th_p_3: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_n_3: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            v_th_p_3: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -1091,33 +1116,33 @@ class Xor2(StdCell):
         super().__init__(num_nmos=5, num_pmos=5)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_n_3: float,
-        v_th_n_4: float,
-        v_th_n_5: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        v_th_p_3: float,
-        v_th_p_4: float,
-        v_th_p_5: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_n_3: float,
+            v_th_n_4: float,
+            v_th_n_5: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            v_th_p_3: float,
+            v_th_p_4: float,
+            v_th_p_5: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -1163,7 +1188,8 @@ class Xor2(StdCell):
         # Time constants for each stage
         tau_n1 = np.maximum(r_n1, r_n2) * c_out1
         tau_p1 = (r_p1 + r_p2) * c_out1 + r_p1 * c_y
-        tau_n2 = np.maximum(r_n3 * c_out2, (r_n4 + r_n5) * c_out2 + r_n5 * c_x_fall)
+        tau_n2 = np.maximum(r_n3 * c_out2,
+                            (r_n4 + r_n5) * c_out2 + r_n5 * c_x_fall)
         tau_p2 = (r_p3 + np.maximum(r_p4, r_p5)) * c_out2 + r_p3 * c_x_rise
 
         # Propagation delays for each stage
@@ -1179,33 +1205,33 @@ class Xnor2(StdCell):
         super().__init__(num_nmos=5, num_pmos=5)
 
     def prop_delay_eqn(
-        self,
-        v_th_n_1: float,
-        v_th_n_2: float,
-        v_th_n_3: float,
-        v_th_n_4: float,
-        v_th_n_5: float,
-        v_th_p_1: float,
-        v_th_p_2: float,
-        v_th_p_3: float,
-        v_th_p_4: float,
-        v_th_p_5: float,
-        mu_n: float,
-        mu_p: float,
-        e_ox_n: float,
-        e_ox_p: float,
-        t_ox_n: float,
-        t_ox_p: float,
-        w_n: float,
-        w_p: float,
-        h_fin_n: float,
-        h_fin_p: float,
-        t_fin_n: float,
-        t_fin_p: float,
-        l_n: float,
-        l_p: float,
-        c_l: float,
-        vdd: float,
+            self,
+            v_th_n_1: float,
+            v_th_n_2: float,
+            v_th_n_3: float,
+            v_th_n_4: float,
+            v_th_n_5: float,
+            v_th_p_1: float,
+            v_th_p_2: float,
+            v_th_p_3: float,
+            v_th_p_4: float,
+            v_th_p_5: float,
+            mu_n: float,
+            mu_p: float,
+            e_ox_n: float,
+            e_ox_p: float,
+            t_ox_n: float,
+            t_ox_p: float,
+            w_n: float,
+            w_p: float,
+            h_fin_n: float,
+            h_fin_p: float,
+            t_fin_n: float,
+            t_fin_p: float,
+            l_n: float,
+            l_p: float,
+            c_l: float,
+            vdd: float,
     ) -> float:
         # Oxide capacitances
         c_ox_n = (e_ox_n * VACUUM_PERMITTIVITY) / t_ox_n
@@ -1252,7 +1278,8 @@ class Xnor2(StdCell):
         tau_n1 = (r_n1 + r_n2) * c_out1 + r_n2 * c_x
         tau_p1 = np.maximum(r_p1, r_p2) * c_out1
         tau_n2 = (r_n5 + np.maximum(r_n3, r_n4)) * c_out2 + r_n5 * c_y_fall
-        tau_p2 = np.maximum(r_p3 * c_out2, (r_p4 + r_p5) * c_out2 + r_p4 * c_y_rise)
+        tau_p2 = np.maximum(r_p3 * c_out2,
+                            (r_p4 + r_p5) * c_out2 + r_p4 * c_y_rise)
 
         # Propagation delays for each stage
         scaling_factor = 17.19e12  # scales from ps to s & fits _X1 NanGate data
