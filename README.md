@@ -1,2 +1,2 @@
 # CML4REL
-Comprehensive ML-based Circuit Reliability Prediction
+Comprehensive ML-Based Standard Cell Reliability Prediction
